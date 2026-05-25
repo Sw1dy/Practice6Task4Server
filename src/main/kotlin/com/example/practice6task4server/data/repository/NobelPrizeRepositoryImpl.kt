@@ -1,114 +1,48 @@
 package com.example.practice6task4server.data.repository
 
+import com.example.practice6task4server.data.database.LaureateTable
+import com.example.practice6task4server.data.database.PrizeTable
 import com.example.practice6task4server.domain.model.Laureate
 import com.example.practice6task4server.domain.model.NobelPrize
 import com.example.practice6task4server.domain.repository.NobelPrizeRepository
+import org.jetbrains.exposed.sql.ResultRow
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.and
 
 class NobelPrizeRepositoryImpl : NobelPrizeRepository {
 
-    private val prizes = listOf(
-        NobelPrize(
-            year = 2010,
-            category = "physics",
-            laureates = listOf(
-                Laureate(
-                    id = 1,
-                    fullName = "Andre Geim",
-                    motivation = "For groundbreaking experiments regarding the two-dimensional material graphene",
-                    birthCountry = "Russia"
-                ),
-                Laureate(
-                    id = 2,
-                    fullName = "Konstantin Novoselov",
-                    motivation = "For groundbreaking experiments regarding the two-dimensional material graphene",
-                    birthCountry = "Russia"
-                )
-            )
-        ),
-        NobelPrize(
-            year = 2010,
-            category = "chemistry",
-            laureates = listOf(
-                Laureate(
-                    id = 3,
-                    fullName = "Richard F. Heck",
-                    motivation = "For palladium-catalyzed cross couplings in organic synthesis",
-                    birthCountry = "United States"
-                ),
-                Laureate(
-                    id = 4,
-                    fullName = "Ei-ichi Negishi",
-                    motivation = "For palladium-catalyzed cross couplings in organic synthesis",
-                    birthCountry = "Japan"
-                ),
-                Laureate(
-                    id = 5,
-                    fullName = "Akira Suzuki",
-                    motivation = "For palladium-catalyzed cross couplings in organic synthesis",
-                    birthCountry = "Japan"
-                )
-            )
-        ),
-        NobelPrize(
-            year = 2023,
-            category = "physics",
-            laureates = listOf(
-                Laureate(
-                    id = 6,
-                    fullName = "Pierre Agostini",
-                    motivation = "For experimental methods that generate attosecond pulses of light for the study of electron dynamics in matter",
-                    birthCountry = "France"
-                ),
-                Laureate(
-                    id = 7,
-                    fullName = "Ferenc Krausz",
-                    motivation = "For experimental methods that generate attosecond pulses of light for the study of electron dynamics in matter",
-                    birthCountry = "Hungary"
-                ),
-                Laureate(
-                    id = 8,
-                    fullName = "Anne L'Huillier",
-                    motivation = "For experimental methods that generate attosecond pulses of light for the study of electron dynamics in matter",
-                    birthCountry = "France"
-                )
-            )
-        ),
-        NobelPrize(
-            year = 2023,
-            category = "literature",
-            laureates = listOf(
-                Laureate(
-                    id = 9,
-                    fullName = "Jon Fosse",
-                    motivation = "For his innovative plays and prose which give voice to the unsayable",
-                    birthCountry = "Norway"
-                )
-            )
-        ),
-        NobelPrize(
-            year = 2023,
-            category = "peace",
-            laureates = listOf(
-                Laureate(
-                    id = 10,
-                    fullName = "Narges Mohammadi",
-                    motivation = "For her fight against the oppression of women in Iran and her fight to promote human rights and freedom for all",
-                    birthCountry = "Iran"
-                )
-            )
-        )
-    )
-
     override fun getAllPrizes(): List<NobelPrize> {
-        return prizes
+        return transaction {
+            PrizeTable
+                .selectAll()
+                .map { row ->
+                    val prizeId = row[PrizeTable.id].value
+                    row.toNobelPrize(
+                        laureates = getLaureatesByPrizeIdInternal(prizeId)
+                    )
+                }
+        }
     }
 
     override fun getPrizeByYearAndCategory(
         year: Int,
         category: String
     ): NobelPrize? {
-        return prizes.find { prize ->
-            prize.year == year && prize.category.equals(category, ignoreCase = true)
+        return transaction {
+            PrizeTable
+                .selectAll()
+                .where {
+                    (PrizeTable.awardYear eq year) and
+                            (PrizeTable.category eq category.lowercase())
+                }
+                .map { row ->
+                    val prizeId = row[PrizeTable.id].value
+                    row.toNobelPrize(
+                        laureates = getLaureatesByPrizeIdInternal(prizeId)
+                    )
+                }
+                .firstOrNull()
         }
     }
 
@@ -116,9 +50,48 @@ class NobelPrizeRepositoryImpl : NobelPrizeRepository {
         year: Int,
         category: String
     ): List<Laureate>? {
-        return getPrizeByYearAndCategory(
-            year = year,
-            category = category
-        )?.laureates
+        return transaction {
+            val prizeId = PrizeTable
+                .selectAll()
+                .where {
+                    (PrizeTable.awardYear eq year) and
+                            (PrizeTable.category eq category.lowercase())
+                }
+                .map { row -> row[PrizeTable.id].value }
+                .firstOrNull()
+
+            if (prizeId == null) {
+                null
+            } else {
+                getLaureatesByPrizeIdInternal(prizeId)
+            }
+        }
+    }
+
+    private fun getLaureatesByPrizeIdInternal(prizeId: Int): List<Laureate> {
+        return LaureateTable
+            .selectAll()
+            .where { LaureateTable.prizeId eq prizeId }
+            .map { row -> row.toLaureate() }
+    }
+
+    private fun ResultRow.toNobelPrize(
+        laureates: List<Laureate>
+    ): NobelPrize {
+        return NobelPrize(
+            year = this[PrizeTable.awardYear],
+            category = this[PrizeTable.category],
+            laureates = laureates
+        )
+    }
+
+    private fun ResultRow.toLaureate(): Laureate {
+        return Laureate(
+            id = this[LaureateTable.id].value,
+            fullName = this[LaureateTable.fullName],
+            portion = this[LaureateTable.portion],
+            motivation = this[LaureateTable.motivation],
+            portraitUrl = this[LaureateTable.portraitUrl]
+        )
     }
 }

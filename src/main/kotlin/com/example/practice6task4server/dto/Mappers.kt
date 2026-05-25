@@ -17,7 +17,8 @@ fun Laureate.toResponse(): LaureateResponse {
     return LaureateResponse(
         id = id,
         fullName = fullName,
+        portion = portion,
         motivation = motivation,
-        birthCountry = birthCountry
+        portraitUrl = portraitUrl
     )
 }
